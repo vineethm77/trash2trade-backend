@@ -14,29 +14,33 @@ import userRoutes from "./routes/userRoutes.js";
 
 dotenv.config();
 
+// 🔌 Connect DB (ONLY ONCE)
+connectDB();
+
 const app = express();
 
 // --------------------
-// MIDDLEWARE
+// 🌍 CORS CONFIG (FIXED)
 // --------------------
-
-// 🌍 CORS CONFIG (Local + Vercel)
 app.use(
   cors({
     origin: [
-      "http://localhost:5173",          // local dev
-      "https://trash2trade.vercel.app", // production frontend (change if needed)
+      "http://localhost:5173",
+      "https://trash2trade.vercel.app",
     ],
-    methods: ["GET", "POST", "PUT", "DELETE"],
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true,
   })
 );
 
+// 🔥 IMPORTANT: Handle preflight explicitly
+app.options("*", cors());
+
 app.use(express.json());
 
 // --------------------
-// HEALTH CHECK (IMPORTANT FOR RENDER)
+// HEALTH CHECK
 // --------------------
 app.get("/", (req, res) => {
   res.status(200).json({ message: "Trash2Trade API is running 🚀" });
@@ -53,7 +57,7 @@ app.use("/api/stats", statsRoutes);
 app.use("/api/users", userRoutes);
 
 // --------------------
-// SMTP TEST ROUTE (OPTIONAL)
+// SMTP TEST
 // --------------------
 app.get("/test-email", async (req, res) => {
   try {
@@ -64,7 +68,6 @@ app.get("/test-email", async (req, res) => {
     );
     res.send("Email sent successfully");
   } catch (error) {
-    console.error(error);
     res.status(500).send(error.message);
   }
 });
@@ -73,8 +76,6 @@ app.get("/test-email", async (req, res) => {
 // START SERVER
 // --------------------
 const PORT = process.env.PORT || 5000;
-
-connectDB();
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

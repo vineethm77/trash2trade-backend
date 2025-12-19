@@ -18,15 +18,14 @@ router.post("/create", protect, async (req, res) => {
       return res.status(400).json({ message: "OrderId required" });
     }
 
-    // Fetch order + material
     const order = await Order.findById(orderId).populate("material");
     if (!order) {
       return res.status(404).json({ message: "Order not found" });
     }
 
-    // ✅ Only BUYER can pay
+    // Only BUYER can pay
     if (order.buyer.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: "Not authorized to pay for this order" });
+      return res.status(403).json({ message: "Not authorized to pay" });
     }
 
     // Prevent double payment
@@ -34,22 +33,18 @@ router.post("/create", protect, async (req, res) => {
       return res.status(400).json({ message: "Order already paid" });
     }
 
-    // Calculate amount securely from DB
     const amount = order.material.basePrice * order.quantity;
 
-    // Razorpay instance
     const razorpay = new Razorpay({
       key_id: process.env.RAZORPAY_KEY_ID,
       key_secret: process.env.RAZORPAY_KEY_SECRET,
     });
 
-    const options = {
-      amount: Math.round(amount * 100), // INR → paise
+    const razorpayOrder = await razorpay.orders.create({
+      amount: Math.round(amount * 100),
       currency: "INR",
       receipt: `order_${orderId}`,
-    };
-
-    const razorpayOrder = await razorpay.orders.create(options);
+    });
 
     res.status(201).json({
       razorpayOrderId: razorpayOrder.id,
@@ -57,11 +52,9 @@ router.post("/create", protect, async (req, res) => {
       currency: razorpayOrder.currency,
       key: process.env.RAZORPAY_KEY_ID,
     });
-  } catch (error) {
-    console.error("RAZORPAY CREATE ERROR:", error);
-    res.status(500).json({
-      message: "Payment order failed",
-    });
+  } catch (err) {
+    console.error("RAZORPAY CREATE ERROR:", err);
+    res.status(500).json({ message: "Payment order failed" });
   }
 });
 
@@ -78,12 +71,7 @@ router.post("/verify", protect, async (req, res) => {
       orderId,
     } = req.body;
 
-    if (
-      !razorpay_order_id ||
-      !razorpay_payment_id ||
-      !razorpay_signature ||
-      !orderId
-    ) {
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !orderId) {
       return res.status(400).json({ message: "Missing payment details" });
     }
 
@@ -92,19 +80,16 @@ router.post("/verify", protect, async (req, res) => {
       return res.status(404).json({ message: "Order not found" });
     }
 
-    // ✅ Only BUYER can verify payment
+    // Only BUYER can verify
     if (order.buyer.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: "Not authorized to verify payment" });
+      return res.status(403).json({ message: "Not authorized" });
     }
 
-    // Prevent re-verification
     if (order.paymentStatus === "PAID") {
       return res.status(400).json({ message: "Payment already verified" });
     }
 
-    // Verify signature
     const sign = `${razorpay_order_id}|${razorpay_payment_id}`;
-
     const expectedSignature = crypto
       .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
       .update(sign)
@@ -114,9 +99,8 @@ router.post("/verify", protect, async (req, res) => {
       return res.status(400).json({ message: "Invalid payment signature" });
     }
 
-    // ✅ Update payment & order status
+    // ✅ FIX: ONLY PAYMENT STATUS CHANGES
     order.paymentStatus = "PAID";
-    order.orderStatus = "PAID";
     order.paymentInfo = {
       razorpayOrderId: razorpay_order_id,
       razorpayPaymentId: razorpay_payment_id,
@@ -129,11 +113,9 @@ router.post("/verify", protect, async (req, res) => {
       message: "Payment verified successfully",
       order,
     });
-  } catch (error) {
-    console.error("PAYMENT VERIFY ERROR:", error);
-    res.status(500).json({
-      message: "Payment verification failed",
-    });
+  } catch (err) {
+    console.error("PAYMENT VERIFY ERROR:", err);
+    res.status(500).json({ message: "Payment verification failed" });
   }
 });
 
